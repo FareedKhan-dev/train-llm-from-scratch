@@ -87,13 +87,15 @@ def generate_with_logprobs(
     pad_id: int = EOT_ID,
     context_length: int | None = None,
     use_cache: bool = True,
+    greedy: bool = False,
 ) -> RolloutBatch:
     """
     Autoregressively sample a completion for each prompt and record per-token log-probs.
 
     ``prompt_ids`` must be (B, P) with a shared length P (length-bucket your prompts).
     Rows stop individually once they emit any ``stop_tokens``; subsequent positions are
-    filled with ``pad_id`` and excluded from ``response_mask``.
+    filled with ``pad_id`` and excluded from ``response_mask``. ``greedy=True`` picks
+    the argmax without sampling, even when multiple tokens tie for first place.
 
     The modern model decodes with its KV cache: the prompts are processed once and every
     later step feeds only the newest token. The classic model has no cache, so each step
@@ -130,9 +132,11 @@ def generate_with_logprobs(
 
         # Full-distribution log-prob at the sampling temperature (matches recompute).
         full_logprobs = F.log_softmax(logits.float() / max(temperature, 1e-6), dim=-1)
-        # Separate truncated distribution to actually sample from.
-        probs = F.softmax(filter_logits(logits, temperature, top_k, top_p), dim=-1)
-        next_tok = torch.multinomial(probs, num_samples=1).squeeze(-1)  # (B,)
+        if greedy:
+            next_tok = logits.argmax(dim=-1)
+        else:
+            probs = F.softmax(filter_logits(logits, temperature, top_k, top_p), dim=-1)
+            next_tok = torch.multinomial(probs, num_samples=1).squeeze(-1)
 
         active = ~finished
         token_lp = full_logprobs.gather(-1, next_tok[:, None]).squeeze(-1)
