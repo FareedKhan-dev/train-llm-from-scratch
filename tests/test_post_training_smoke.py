@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from data_loader.preference_dataset import _collate
 from src.models.transformer import Transformer
 from src.post_training import chat_template as ct
+from src.post_training.evaluation import batched_generate
 from src.post_training.reward_model import RewardModel
 from src.post_training.rewards import extract_answer, gsm8k_gold_answer, is_correct, reward_gsm8k
 from src.post_training.rollout import (
@@ -63,6 +64,14 @@ def test_rollout_logprobs_consistent():
     recomputed = lp[shifted]
     assert torch.allclose(recorded, recomputed, atol=1e-4), "sampling vs recompute log-probs diverge"
     print(f"ok  rollout/recompute log-probs consistent ({recorded.numel()} response tokens)")
+
+
+def test_greedy_eval_breaks_ties_without_sampling() -> None:
+    model = torch.nn.Embedding.from_pretrained(torch.zeros(4, 4))
+    state = torch.get_rng_state()
+    answers = batched_generate(model, [[1], [2, 3]], 3, device="cpu", greedy=True)
+    assert answers == [ct.decode([0, 0, 0])] * 2
+    assert torch.equal(state, torch.get_rng_state())
 
 
 def test_context_cap_enforced():

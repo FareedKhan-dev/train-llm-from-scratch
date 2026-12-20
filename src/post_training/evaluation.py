@@ -37,12 +37,9 @@ def batched_generate(
     Generate a response string for each tokenized prompt, returned in input order.
 
     Prompts are grouped by identical length (the model has no padding-aware attention
-    mask) and decoded in micro-batches. ``greedy=True`` forces argmax decoding (top_k=1),
+    mask) and decoded in micro-batches. ``greedy=True`` forces argmax decoding,
     which is what we use for comparable eval numbers.
     """
-    if greedy:
-        temperature, top_k, top_p = 1.0, 1, None
-
     cap = _model_context_length(model)
     order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
     results: list[str | None] = [None] * len(prompts)
@@ -63,7 +60,7 @@ def batched_generate(
             continue
         batch = torch.tensor([prompts[k] for k in idxs], dtype=torch.long, device=device)
         rb = generate_with_logprobs(model, batch, budget, temperature=temperature,
-                                    top_k=top_k, top_p=top_p, stop_tokens=(EOT_ID,), pad_id=EOT_ID)
+                                    top_k=top_k, top_p=top_p, greedy=greedy, stop_tokens=(EOT_ID,), pad_id=EOT_ID)
         gen = rb.sequences[:, L:]
         for row, k in enumerate(idxs):
             toks = gen[row].tolist()
